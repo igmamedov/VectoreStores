@@ -1,0 +1,62 @@
+version: "3.9"
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: pgvector_db
+    restart: always
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      - "${POSTGRES_PORT}:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+
+  opensearch:
+    image: opensearchproject/opensearch:2.11.0
+    container_name: opensearch
+    environment:
+      - discovery.type=single-node
+      - plugins.security.disabled=true
+    ports:
+      - "${OPENSEARCH_PORT}:9200"
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+    volumes:
+      - os_data:/usr/share/opensearch/data
+
+  qdrant:
+    image: qdrant/qdrant:v1.11.2
+    container_name: qdrant
+    ports:
+      - "${QDRANT_PORT}:6333"
+    volumes:
+      - qdrant_data:/qdrant/storage
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:23.7
+    container_name: clickhouse
+    ports:
+      - "${CLICKHOUSE_PORT}:8123"
+    volumes:
+      - ch_data:/var/lib/clickhouse
+
+  encoder:
+    build: 
+      context: ./encoder
+    container_name: encoder_service
+    ports:
+      - "${ENCODER_PORT}:9415"
+    depends_on:
+      - postgres
+    restart: always
+
+volumes:
+  pg_data:
+  os_data:
+  qdrant_data:
+  ch_data:
