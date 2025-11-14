@@ -31,16 +31,16 @@ class ClickHouseDB:
 
         await self.client.command(
             """
-        CREATE TABLE IF NOT EXISTS documents (
-            source String,
-            page Int32,
-            content String,
-            content_index Array(LowCardinality(String)),
-            embedding Array(Float32)
-        )
-        ENGINE = MergeTree()
-        ORDER BY tuple()
-        """
+            CREATE TABLE IF NOT EXISTS documents (
+                source String,
+                page Int32,
+                content String,
+                content_index Array(LowCardinality(String)),
+                embedding Array(Float32)
+            )
+            ENGINE = MergeTree()
+            ORDER BY tuple()
+            """
         )
 
     async def add(self, docs: List[dict[str, Any]]) -> None:
@@ -74,15 +74,30 @@ class ClickHouseDB:
         )
 
     async def search_text(self, query: str) -> list[dict]:
-        token = self.normalizer.normalize(query)[0]
+        """
+        Поиск по тексту.
+
+        Args:
+            query (str): Текстовый запрос.
+        
+        Returns:
+            res (list[dict]): Список найденных документов.
+        """
+        tokens = self.normalizer.normalize(query)
 
         result = await self.client.query(
             """
-            SELECT source, page, content
+            SELECT
+                source,
+                page,
+                content,
+                arrayCount(x -> x IN {tokens:Array(String)}, content_index) AS score
             FROM documents
-            WHERE arrayExists(x -> x = {token:String}, content_index)
+            WHERE
+                arrayExists(x -> x IN {tokens:Array(String)}, content_index)
+            ORDER BY score DESC
             """,
-            parameters={"token": token},
+            parameters={"tokens": tokens},
         )
 
         rows = result.result_rows
@@ -96,6 +111,9 @@ class ClickHouseDB:
         Args:
             query (str): Текстовый запрос.
             k (int): Количество результатов.
+
+        Returns:
+            res (list[dict]): Список найденных документов.
         """
         emb = (await self.encoder.encode(query)).tolist()
         emb = list(map(float, emb))

@@ -126,16 +126,51 @@ class OpenSearchDB:
 
         Args:
             query (str): Запрос.
+
         Returns:
             res (list[dict]): Результаты поиска.
         """
         tokens = self.normalizer.normalize(query)
 
-        body = {"query": {"terms": {"tokens": tokens}}}
+        body = {
+            "query": {
+                "script_score": {
+                    "query": {
+                        "bool": {
+                            "should": [
+                                {"terms": {"tokens": tokens}}
+                            ],
+                            "minimum_should_match": 1
+                        }
+                    },
+                    "script": {
+                        "source": """
+                            int score = 0;
+                            for (token in params.query_tokens) {
+                                if (doc['tokens'].contains(token)) {
+                                    score += 1;
+                                }
+                            }
+                            return score;
+                        """,
+                        "params": {
+                            "query_tokens": tokens
+                        }
+                    }
+                }
+            },
+            "size": 10
+        }
 
         res = await self.client.search(index=self.index, body=body)
 
-        return [hit["_source"] for hit in res["hits"]["hits"]]
+        return [
+            {
+                **hit["_source"],
+                "_score": hit["_score"]
+            }
+            for hit in res["hits"]["hits"]
+        ]
 
     async def search_vector(self, query: str, k: int = 2) -> list[dict]:
         """
@@ -144,6 +179,7 @@ class OpenSearchDB:
         Args:
             query (str): Запрос.
             k (int): Количество результатов.
+            
         Returns:
             res (list[dict]): Результаты поиска.
         """

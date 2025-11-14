@@ -73,34 +73,40 @@ class QdrantDB:
 
         await self.client.upsert(collection_name=self.collection, points=points)
 
-    async def search_text(self, query: str, limit: int = 5) -> list[dict]:
+    async def search_text(self, query: str) -> list[dict]:
         """
         Полнотекстовый поиск.
 
         Args:
             query (str): Текст запроса.
-            limit (int): Количество результатов.
 
         Returns:
             res (list[dict]): Найденные документы.
         """
 
-        tokens = self.normalizer.normalize(query)
-
+        tokens = set(self.normalizer.normalize(query))
         res = await self.client.scroll(
             collection_name=self.collection,
             scroll_filter=models.Filter(
                 must=[
                     models.FieldCondition(
-                        key="tokens", match=models.MatchAny(any=tokens)
+                        key="tokens",
+                        match=models.MatchAny(any=list(tokens))
                     )
                 ]
             ),
-            limit=limit,
+            limit=200
         )
 
         points = res[0]
-        return [p.payload for p in points]
+        scored = []
+        for p in points:
+            doc_tokens = set(p.payload.get("tokens", []))
+            score = len(tokens.intersection(doc_tokens))
+            scored.append((score, p.payload))
+
+        scored.sort(key=lambda x: x[0], reverse=True)
+        return [item[1] for item in scored]
 
     async def search_vector(self, query: str, k: int = 2) -> list[dict]:
         """
