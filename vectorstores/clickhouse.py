@@ -13,12 +13,16 @@ class ClickHouseDB:
     Args:
         host (str): Хост сервера ClickHouse.
         port (int): Порт сервера ClickHouse.
+        username (str): Имя пользователя
+        password (str): Пароль
         encoder_endpoint (str): Адрес энкодера.
     """
 
-    def __init__(self, host: str, port: int, encoder_endpoint: str) -> None:
+    def __init__(self, host: str, port: int, encoder_endpoint: str, username: str, password: str) -> None:
         self.host = host
         self.port = port
+        self.username = username
+        self.password = password
         self.encoder = APIEncoder(encoder_endpoint)
         self.client = None
         self.normalizer = TextNormalizer()
@@ -26,7 +30,10 @@ class ClickHouseDB:
     async def init(self) -> None:
         """Создание async-клиента и таблицы."""
         self.client = await clickhouse_connect.get_async_client(
-            host=self.host, port=self.port
+            host=self.host, 
+            port=self.port,
+            username=self.username,
+            password=self.password
         )
 
         await self.client.command(

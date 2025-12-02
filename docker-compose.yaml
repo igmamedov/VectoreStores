@@ -2,7 +2,7 @@ version: "3.9"
 
 services:
   postgres:
-    image: pgvector/pgvector:pg16
+    image: pgvector/pgvector:pg18
     container_name: pgvector_db
     restart: always
     environment:
@@ -12,14 +12,15 @@ services:
     ports:
       - "${POSTGRES_PORT}:5432"
     volumes:
-      - pg_data:/var/lib/postgresql/data
+      - pg_data:/var/lib/postgresql
 
   opensearch:
-    image: opensearchproject/opensearch:2.11.0
+    image: opensearchproject/opensearch:latest
     container_name: opensearch
     environment:
       - discovery.type=single-node
       - plugins.security.disabled=true
+      - OPENSEARCH_INITIAL_ADMIN_PASSWORD=${OPENSEARCH_INITIAL_ADMIN_PASSWORD}
     ports:
       - "${OPENSEARCH_PORT}:9200"
     ulimits:
@@ -30,7 +31,7 @@ services:
       - os_data:/usr/share/opensearch/data
 
   qdrant:
-    image: qdrant/qdrant:v1.11.2
+    image: qdrant/qdrant:latest
     container_name: qdrant
     ports:
       - "${QDRANT_PORT}:6333"
@@ -38,10 +39,14 @@ services:
       - qdrant_data:/qdrant/storage
 
   clickhouse:
-    image: clickhouse/clickhouse-server:23.7
+    image: clickhouse/clickhouse-server:latest
     container_name: clickhouse
     ports:
       - "${CLICKHOUSE_PORT}:8123"
+    environment:
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
     volumes:
       - ch_data:/var/lib/clickhouse
 
