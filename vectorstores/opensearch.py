@@ -3,7 +3,6 @@ from typing import Any
 import aiohttp
 
 from encoder.encoder_client import APIEncoder
-from vectorstores.normalizer import TextNormalizer
 
 
 class AsyncOpenSearchClient:
@@ -71,7 +70,6 @@ class OpenSearchDB:
         self.index = index
         self.encoder_endpoint = encoder_endpoint
         self.encoder = APIEncoder(self.encoder_endpoint)
-        self.normalizer = TextNormalizer()
 
         self.client = AsyncOpenSearchClient(host, port)
         self.dimension = None
@@ -91,13 +89,27 @@ class OpenSearchDB:
             pass
 
         body = {
-            "settings": {"index": {"knn": True}},
+            "settings": {
+                "analysis": {
+                    "analyzer": {
+                        "ru_analyzer": {
+                            "type": "custom",
+                            "tokenizer": "standard",
+                            "filter": ["lowercase", "russian_stop", "russian_stemmer"],
+                        }
+                    },
+                    "filter": {
+                        "russian_stop": {"type": "stop", "stopwords": "_russian_"},
+                        "russian_stemmer": {"type": "stemmer", "language": "russian"},
+                    },
+                },
+                "index": {"knn": True},
+            },
             "mappings": {
                 "properties": {
                     "source": {"type": "keyword"},
                     "page": {"type": "integer"},
-                    "content": {"type": "text"},
-                    "tokens": {"type": "keyword"},
+                    "content": {"type": "text", "analyzer": "ru_analyzer"},
                     "embedding": {"type": "knn_vector", "dimension": embedding_dim},
                 }
             },
@@ -108,68 +120,29 @@ class OpenSearchDB:
     async def add(self, docs: list[dict[str, Any]]) -> None:
         """
         Добавление документов.
-
-        Args:
-            docs (list[dict[str, Any]]): Список документов.
         """
         for i, doc in enumerate(docs, start=1):
             embedding = (await self.encoder.encode(doc["content"])).tolist()
-            tokens = self.normalizer.normalize(doc["content"])
 
-            payload = {**doc, "tokens": tokens, "embedding": embedding}
+            payload = {**doc, "embedding": embedding}
 
             await self.client.index_doc(index=self.index, id=i, body=payload)
 
-    async def search_text(self, query: str) -> list[dict]:
+    async def search_text(self, query: str, size: int = 10) -> list[dict]:
         """
-        Полнотекстовый поиск.
-
-        Args:
-            query (str): Запрос.
-
-        Returns:
-            res (list[dict]): Результаты поиска.
+        Полнотекстовый поиск через match.
         """
-        tokens = self.normalizer.normalize(query)
-
         body = {
+            "size": size,
             "query": {
-                "script_score": {
-                    "query": {
-                        "bool": {
-                            "should": [
-                                {"terms": {"tokens": tokens}}
-                            ],
-                            "minimum_should_match": 1
-                        }
-                    },
-                    "script": {
-                        "source": """
-                            int score = 0;
-                            for (token in params.query_tokens) {
-                                if (doc['tokens'].contains(token)) {
-                                    score += 1;
-                                }
-                            }
-                            return score;
-                        """,
-                        "params": {
-                            "query_tokens": tokens
-                        }
-                    }
-                }
+                "match": {"content": {"query": query, "analyzer": "ru_analyzer"}}
             },
-            "size": 10
         }
 
         res = await self.client.search(index=self.index, body=body)
 
         return [
-            {
-                **hit["_source"],
-                "_score": hit["_score"]
-            }
-            for hit in res["hits"]["hits"]
+            {**hit["_source"], "_score": hit["_score"]} for hit in res["hits"]["hits"]
         ]
 
     async def search_vector(self, query: str, k: int = 2) -> list[dict]:
@@ -179,7 +152,7 @@ class OpenSearchDB:
         Args:
             query (str): Запрос.
             k (int): Количество результатов.
-            
+
         Returns:
             res (list[dict]): Результаты поиска.
         """

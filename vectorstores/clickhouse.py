@@ -18,7 +18,9 @@ class ClickHouseDB:
         encoder_endpoint (str): Адрес энкодера.
     """
 
-    def __init__(self, host: str, port: int, encoder_endpoint: str, username: str, password: str) -> None:
+    def __init__(
+        self, host: str, port: int, encoder_endpoint: str, username: str, password: str
+    ) -> None:
         self.host = host
         self.port = port
         self.username = username
@@ -30,10 +32,10 @@ class ClickHouseDB:
     async def init(self) -> None:
         """Создание async-клиента и таблицы."""
         self.client = await clickhouse_connect.get_async_client(
-            host=self.host, 
+            host=self.host,
             port=self.port,
             username=self.username,
-            password=self.password
+            password=self.password,
         )
 
         await self.client.command(
@@ -86,7 +88,7 @@ class ClickHouseDB:
 
         Args:
             query (str): Текстовый запрос.
-        
+
         Returns:
             res (list[dict]): Список найденных документов.
         """

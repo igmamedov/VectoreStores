@@ -4,7 +4,6 @@ from qdrant_client import AsyncQdrantClient
 from qdrant_client.http import models
 
 from encoder.encoder_client import APIEncoder
-from vectorstores.normalizer import TextNormalizer
 
 
 class QdrantDB:
@@ -28,7 +27,6 @@ class QdrantDB:
         self.encoder = APIEncoder(self.encoder_endpoint)
 
         self.client = AsyncQdrantClient(host=host, port=port, check_compatibility=False)
-        self.normalizer = TextNormalizer()
 
         self.dimension = None
 
@@ -49,7 +47,22 @@ class QdrantDB:
         await self.client.recreate_collection(
             collection_name=self.collection,
             vectors_config=models.VectorParams(
-                size=embedding_dim, distance=models.Distance.COSINE
+                size=embedding_dim,
+                distance=models.Distance.COSINE,
+            ),
+        )
+
+        await self.client.create_payload_index(
+            collection_name=self.collection,
+            field_name="content",
+            field_schema=models.TextIndexParams(
+                type="text",
+                tokenizer=models.TokenizerType.WHITESPACE,
+                stopwords=models.Language.RUSSIAN,
+                stemmer=models.SnowballParams(
+                    type=models.Snowball.SNOWBALL,
+                    language=models.SnowballLanguage.RUSSIAN,
+                ),
             ),
         )
 
@@ -63,14 +76,15 @@ class QdrantDB:
 
         points = []
         for i, doc in enumerate(docs, start=1):
-
-            tokens = self.normalizer.normalize(doc["content"])
-            embedding = (await self.encoder.encode(doc["content"])).tolist()
-
-            payload = {**doc, "tokens": tokens}
-
-            points.append(models.PointStruct(id=i, vector=embedding, payload=payload))
-
+            text = doc["content"]
+            embedding = (await self.encoder.encode(text)).tolist()
+            points.append(
+                models.PointStruct(
+                    id=i,
+                    vector=embedding,
+                    payload={"content": text, **doc},
+                )
+            )
         await self.client.upsert(collection_name=self.collection, points=points)
 
     async def search_text(self, query: str) -> list[dict]:
@@ -84,29 +98,21 @@ class QdrantDB:
             res (list[dict]): Найденные документы.
         """
 
-        tokens = set(self.normalizer.normalize(query))
-        res = await self.client.scroll(
+        result = await self.client.query_points(
             collection_name=self.collection,
-            scroll_filter=models.Filter(
+            query_filter=models.Filter(
                 must=[
                     models.FieldCondition(
-                        key="tokens",
-                        match=models.MatchAny(any=list(tokens))
+                        key="content", match=models.MatchText(text=query)
                     )
                 ]
             ),
-            limit=200
+            with_payload=True,
+            limit=10,
         )
 
-        points = res[0]
-        scored = []
-        for p in points:
-            doc_tokens = set(p.payload.get("tokens", []))
-            score = len(tokens.intersection(doc_tokens))
-            scored.append((score, p.payload))
-
-        scored.sort(key=lambda x: x[0], reverse=True)
-        return [item[1] for item in scored]
+        hits = result.points
+        return [hit.payload for hit in hits]
 
     async def search_vector(self, query: str, k: int = 2) -> list[dict]:
         """
@@ -119,13 +125,14 @@ class QdrantDB:
         Returns:
             res (list[dict]): Найденные документы.
         """
-
         embedding = (await self.encoder.encode(query)).tolist()
 
-        res = await self.client.search(
+        result = await self.client.query_points(
             collection_name=self.collection,
-            query_vector=embedding,
+            query=embedding,
             limit=k,
+            with_payload=True,
         )
 
-        return [hit.payload for hit in res]
+        hits = result.points
+        return [hit.payload for hit in hits]
